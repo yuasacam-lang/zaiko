@@ -650,7 +650,8 @@ function viewData(){setHead('データ','牛舎マップとつなぐ・設定・
   <button class="btn pri" id="xin">牛舎マップから取り込む（.xlsx を選ぶ）</button>
   <p class="note">${x?`前回：${esc(x.file||'')}（${dt(x.impAt||Date.now())}）`:'まだ取り込んでいません。'}スマホに無いときは、職場PCからGoogleドライブ・LINE・メールなどで送ってから選ぶ。</p>
   <p class="small" style="margin-top:14px"><b>② アプリ → Excel</b>：在庫（数えた数・期限・頼んだ日）のCSVを書き出し、Excelで開いて全部コピー → 牛舎マップの「在庫アプリ貼り付け」シートのA1に貼り付け。「定期発注品」「次の注文」に在庫が出ます。</p>
-  <button class="btn kr" id="xout">牛舎マップに貼るCSV（在庫）</button></div>
+  <div class="btns"><button class="btn kr" id="xsend">📤 在庫を送る（ドライブ・メール・LINE）</button><button class="btn" id="xout">スマホに保存</button></div>
+  <p class="note">「送る」を押すと、スマホの共有の画面が出ます。Googleドライブなら決めたフォルダ（例：在庫アプリ）に保存、Gmailなら職場のアドレスあてに。ファイル名には日時が入るので、新しいものがすぐ分かります。</p></div>
  <h2>担当とプラン</h2><div class="card">
   <label class="f">担当の名前（写真の帯と記録に入る）</label><input id="who" value="${esc(db.cfg.who||'')}">
   <label class="f">成雌の給餌プランの1日量（kg/頭/日。タンクの計算に使う）</label>
@@ -666,12 +667,12 @@ function viewData(){setHead('データ','牛舎マップとつなぐ・設定・
   ${(g.orders||[]).length?`<p class="small" style="margin-bottom:0">注文の記録：</p>${g.orders.slice().sort((a,b)=>b.dd.localeCompare(a.dd)).slice(0,8).map(o=>`<div class="inrow small" style="justify-content:space-between">納品 ${o.dd}　${nf(o.qty)}${o.memo?' ・'+esc(o.memo):''}<button class="btn sm" data-delo="${g.id}|${o.id}">消す</button></div>`).join('')}`:''}</div>`).join('')}
  <div class="btns"><button class="btn" id="addG">グループを足す</button><button class="btn" id="addI">品目を足す（タンク・袋のチェック）</button><button class="btn pri" id="addS">品目を足す（雑貨・薬品など）</button></div>
  <h2>書き出し</h2><div class="btns"><button class="btn pri" id="csv">チェックのCSV（牛舎マップに貼る用）</button><button class="btn" id="ocsv">注文のCSV</button><button class="btn" id="zip">写真をZIPで（数えた印つき）</button></div>
- <h2>バックアップ</h2><div class="btns"><button class="btn" id="bk">バックアップ（JSON・写真は入らない）</button><button class="btn" id="rs">バックアップから戻す</button></div><input type="file" id="rf" accept=".json,application/json" hidden>
+ <h2>バックアップ</h2><div class="btns"><button class="btn" id="bk">バックアップ（JSON・写真は入らない）</button><button class="btn" id="bks">📤 バックアップを送る</button><button class="btn" id="rs">バックアップから戻す</button></div><input type="file" id="rf" accept=".json,application/json" hidden>
  <h2>写真の保存場所</h2><div class="card"><p id="stor" class="small">しらべています…</p>
   <div class="inrow"><span>この日数より古い写真を消す</span><input id="oldd" inputmode="numeric" value="180" style="max-width:90px"><button class="btn sm warn" id="delold">消す</button></div>
   <p class="note">消すのは写真だけで、数・日時の記録は残ります。先に「写真をZIPで」で職場PCへ保存してから。</p></div>
  <h2>はじめから</h2><div class="btns"><button class="btn warn" id="wipe">全部消す（写真も）</button><button class="btn" id="def">品目を初期値に戻す（記録は残す）</button></div>
- <p class="note">版：zaiko v5 ・データはこのスマホのChromeの中だけ（GitHubには上がりません）。</p>`;
+ <p class="note">版：zaiko v6 ・データはこのスマホのChromeの中だけ（GitHubには上がりません）。</p>`;
  $('#who').onchange=e=>{db.cfg.who=e.target.value.trim();save()};
  app.querySelectorAll('[data-pk]').forEach(e=>e.onchange=()=>{db.cfg.planKg[e.dataset.pk]=numOr(e.value);save()});
  app.querySelectorAll('[data-g]').forEach(e=>e.onchange=()=>{const g=grpOf(e.dataset.g);const f=e.dataset.f;g[f]=(f==='next'||f==='name')?e.value:numOr(e.value);save();toast('保存しました')});
@@ -689,7 +690,7 @@ function viewData(){setHead('データ','牛舎マップとつなぐ・設定・
     files.push({name:`${ymd(c.at)}_${hm(c.at).replace(':','')}_${it.name.replace(/[\\/:*?"<>|\s（）()]/g,'')}_${c.val}${it.unit}_${k}.jpg`,data:new Uint8Array(await bl.arrayBuffer()),date:new Date(c.at)})}}
   if(!files.length){alert('写真がありません');return}
   dl(makeZip(files),`zaiko-photos-${ymd(Date.now())}.zip`,'application/zip')}finally{b.disabled=false;b.textContent='写真をZIPで（数えた印つき）'}};
- $('#bk').onclick=()=>dl(JSON.stringify({...db,meta:{app:'zaiko',v:5,at:dt(Date.now())}}),`zaiko-backup-${ymd(Date.now())}.json`,'application/json');
+ $('#bk').onclick=()=>dl(JSON.stringify({...db,meta:{app:'zaiko',v:6,at:dt(Date.now())}}),`zaiko-backup-${ymd(Date.now())}.json`,'application/json');
  $('#rs').onclick=()=>{const f=$('#rf');f.value='';f.onchange=async()=>{try{const d=JSON.parse(await f.files[0].text());if(!d.items||!d.checks)throw new Error('在庫アプリのバックアップではありません');
    if(!confirm(`今のデータを入れかえます（チェック ${d.checks.length}件）。よいですか？`))return;delete d.meta;db=d;fixup();save();toast('戻しました');viewData()}catch(e){alert('読めませんでした：'+e.message)}};f.click()};
  (async()=>{let t='';try{const e=await navigator.storage.estimate();t=`使っている量 約${(e.usage/1048576).toFixed(1)}MB ／ 使える量 約${(e.quota/1048576/1024).toFixed(1)}GB`}catch(e){}
@@ -702,7 +703,14 @@ function viewData(){setHead('データ','牛舎マップとつなぐ・設定・
  $('#def').onclick=()=>{if(!confirm('品目・グループの設定を初期値に戻します（チェックと注文の記録は残ります）'))return;const d=defaults();const old=db.grps;d.grps.forEach(g=>{const o=old.find(x=>x.id===g.id);if(o){g.orders=o.orders;g.next=o.next}});db.items=[...d.items,...db.items.filter(isSimple)];db.grps=d.grps;fixup();save();toast('戻しました');viewData()};
  $('#addS').onclick=()=>addSimpleModal();
  $('#xin').onclick=()=>{const f=$('#xf');f.value='';f.onchange=async()=>{const fl=f.files[0];if(!fl)return;toast('読んでいます…');try{await importXlsx(fl)}catch(e){alert('読めませんでした：'+e.message)}};f.click()};
- $('#xout').onclick=()=>dl(csv(stockRows()),`zaiko-stock-${ymd(Date.now())}.csv`,'text/csv')}
+ const stamp=()=>ymd(Date.now()).replace(/-/g,'')+'_'+hm(Date.now()).replace(':','').padStart(4,'0');
+ $('#xout').onclick=()=>dl(csv(stockRows()),`zaiko-stock-${stamp()}.csv`,'text/csv');
+ $('#xsend').onclick=()=>shareFile(csv(stockRows()),`zaiko-stock-${stamp()}.csv`,'text/csv','在庫アプリの在庫（牛舎マップの「在庫アプリ貼り付け」に貼る）');
+ $('#bks').onclick=()=>shareFile(JSON.stringify({...db,meta:{app:'zaiko',v:6,at:dt(Date.now())}}),`zaiko-backup-${stamp()}.json`,'application/json','在庫アプリのバックアップ')}
+/* スマホの共有の画面でファイルを送る（Googleドライブ・Gmail・LINEなど）。できない機種は保存に切りかえ */
+async function shareFile(data,name,type,title){const f=new File([data],name,{type});
+ if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title});return}catch(e){if(e.name==='AbortError')return}}
+ dl(data,name,type);toast('この機種は送れないので、スマホに保存しました')}
 function addSimpleModal(){const m=document.createElement('div');m.className='modal';m.innerHTML=`<div class="card"><h3>品目を足す（数えて管理する物）</h3>
  <label class="f">名前</label><input id="an" placeholder="例：ゴム手袋 L">
  <label class="f">分類</label><select id="ac">${Object.entries(CATS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
