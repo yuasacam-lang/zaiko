@@ -89,6 +89,7 @@ table.calc{width:100%;border-collapse:collapse;font-size:14px}table.calc td{padd
 pre.memo{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;font:15px/1.6 "Noto Sans JP",sans-serif;margin:0}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#23201b;color:#f3efe6;padding:12px 18px;border-radius:24px;z-index:60;font-weight:700;box-shadow:0 4px 16px rgb(0 0 0/.3)}
 </style></head><body>
+<nav style="background:#14120f;padding:6px max(4vw,14px);font-size:14px"><div style="max-width:760px;margin:0 auto;display:flex;gap:14px"><span style="color:#8f877a">ほかのアプリ：</span><a href="../gyusha-map/" style="color:#d9a441;text-decoration:none">牛舎マップ</a><a href="../daicho/" style="color:#d9a441;text-decoration:none">台帳</a></div></nav>
 <header><div class="hrow"><h1 id="ttl">在庫チェック<small id="sub"></small></h1><a href="#home" id="hb">一覧</a><a href="#order">注文メモ</a><a href="#data">データ</a></div></header>
 <main id="app"></main>
 <input type="file" id="cam" accept="image/*" capture="environment" hidden>
@@ -672,7 +673,7 @@ function viewData(){setHead('データ','牛舎マップとつなぐ・設定・
   <div class="inrow"><span>この日数より古い写真を消す</span><input id="oldd" inputmode="numeric" value="180" style="max-width:90px"><button class="btn sm warn" id="delold">消す</button></div>
   <p class="note">消すのは写真だけで、数・日時の記録は残ります。先に「写真をZIPで」で職場PCへ保存してから。</p></div>
  <h2>はじめから</h2><div class="btns"><button class="btn warn" id="wipe">全部消す（写真も）</button><button class="btn" id="def">品目を初期値に戻す（記録は残す）</button></div>
- <p class="note">版：zaiko v6 ・データはこのスマホのChromeの中だけ（GitHubには上がりません）。</p>`;
+ <p class="note">版：zaiko v7 ・データはこのスマホのChromeの中だけ（GitHubには上がりません）。</p>`;
  $('#who').onchange=e=>{db.cfg.who=e.target.value.trim();save()};
  app.querySelectorAll('[data-pk]').forEach(e=>e.onchange=()=>{db.cfg.planKg[e.dataset.pk]=numOr(e.value);save()});
  app.querySelectorAll('[data-g]').forEach(e=>e.onchange=()=>{const g=grpOf(e.dataset.g);const f=e.dataset.f;g[f]=(f==='next'||f==='name')?e.value:numOr(e.value);save();toast('保存しました')});
@@ -690,7 +691,7 @@ function viewData(){setHead('データ','牛舎マップとつなぐ・設定・
     files.push({name:`${ymd(c.at)}_${hm(c.at).replace(':','')}_${it.name.replace(/[\\/:*?"<>|\s（）()]/g,'')}_${c.val}${it.unit}_${k}.jpg`,data:new Uint8Array(await bl.arrayBuffer()),date:new Date(c.at)})}}
   if(!files.length){alert('写真がありません');return}
   dl(makeZip(files),`zaiko-photos-${ymd(Date.now())}.zip`,'application/zip')}finally{b.disabled=false;b.textContent='写真をZIPで（数えた印つき）'}};
- $('#bk').onclick=()=>dl(JSON.stringify({...db,meta:{app:'zaiko',v:6,at:dt(Date.now())}}),`zaiko-backup-${ymd(Date.now())}.json`,'application/json');
+ $('#bk').onclick=()=>dl(JSON.stringify({...db,meta:{app:'zaiko',v:7,at:dt(Date.now())}}),`zaiko-backup-${ymd(Date.now())}.json`,'application/json');
  $('#rs').onclick=()=>{const f=$('#rf');f.value='';f.onchange=async()=>{try{const d=JSON.parse(await f.files[0].text());if(!d.items||!d.checks)throw new Error('在庫アプリのバックアップではありません');
    if(!confirm(`今のデータを入れかえます（チェック ${d.checks.length}件）。よいですか？`))return;delete d.meta;db=d;fixup();save();toast('戻しました');viewData()}catch(e){alert('読めませんでした：'+e.message)}};f.click()};
  (async()=>{let t='';try{const e=await navigator.storage.estimate();t=`使っている量 約${(e.usage/1048576).toFixed(1)}MB ／ 使える量 約${(e.quota/1048576/1024).toFixed(1)}GB`}catch(e){}
@@ -706,7 +707,7 @@ function viewData(){setHead('データ','牛舎マップとつなぐ・設定・
  const stamp=()=>ymd(Date.now()).replace(/-/g,'')+'_'+hm(Date.now()).replace(':','').padStart(4,'0');
  $('#xout').onclick=()=>dl(csv(stockRows()),`zaiko-stock-${stamp()}.csv`,'text/csv');
  $('#xsend').onclick=()=>shareFile(csv(stockRows()),`zaiko-stock-${stamp()}.csv`,'text/csv','在庫アプリの在庫（牛舎マップの「在庫アプリ貼り付け」に貼る）');
- $('#bks').onclick=()=>shareFile(JSON.stringify({...db,meta:{app:'zaiko',v:6,at:dt(Date.now())}}),`zaiko-backup-${stamp()}.json`,'application/json','在庫アプリのバックアップ')}
+ $('#bks').onclick=()=>shareFile(JSON.stringify({...db,meta:{app:'zaiko',v:7,at:dt(Date.now())}}),`zaiko-backup-${stamp()}.json`,'application/json','在庫アプリのバックアップ')}
 /* スマホの共有の画面でファイルを送る（Googleドライブ・Gmail・LINEなど）。できない機種は保存に切りかえ */
 async function shareFile(data,name,type,title){const f=new File([data],name,{type});
  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title});return}catch(e){if(e.name==='AbortError')return}}
