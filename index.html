@@ -89,7 +89,7 @@ table.calc{width:100%;border-collapse:collapse;font-size:14px}table.calc td{padd
 pre.memo{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;font:15px/1.6 "Noto Sans JP",sans-serif;margin:0}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#23201b;color:#f3efe6;padding:12px 18px;border-radius:24px;z-index:60;font-weight:700;box-shadow:0 4px 16px rgb(0 0 0/.3)}
 </style></head><body>
-<nav style="background:#14120f;padding:6px max(4vw,14px);font-size:14px"><div style="max-width:760px;margin:0 auto;display:flex;gap:14px"><span style="color:#8f877a">ほかのアプリ：</span><a href="../gyusha-map/" style="color:#d9a441;text-decoration:none">牛舎マップ</a><a href="../daicho/" style="color:#d9a441;text-decoration:none">台帳</a></div></nav>
+<nav style="background:#14120f;padding:6px max(4vw,14px);font-size:14px"><div style="max-width:760px;margin:0 auto;display:flex;gap:14px"><span style="color:#8f877a">ほかのアプリ：</span><a href="../gyusha-map/#map" style="color:#d9a441;text-decoration:none">牛舎マップ</a><a href="../gyusha-map/#daicho" style="color:#d9a441;text-decoration:none">台帳</a></div></nav>
 <header><div class="hrow"><h1 id="ttl">在庫チェック<small id="sub"></small></h1><a href="#home" id="hb">一覧</a><a href="#order">注文メモ</a><a href="#data">データ</a></div></header>
 <main id="app"></main>
 <input type="file" id="cam" accept="image/*" capture="environment" hidden>
@@ -149,6 +149,12 @@ function guessPer0(n){n=String(n||'');let m=n.match(/1(?:箱|ケース|袋)\s*(\
 const PARTS=[[0,'なし'],[.25,'¼'],[.5,'½'],[.75,'¾']];
 const partName=v=>(PARTS.find(p=>Math.abs(p[0]-v)<.01)||[0,''])[1];
 /* 記録の数を「3箱＋バラ2本」「4袋＋½」の形で */
+/* 数え方（品目ごとに選べる。空なら今までどおり自動）と、置き場所ごとに数える場所 */
+const HOWS={case:'ケース・箱（箱の数＋バラ）',bag:'袋・缶（数＋開けた袋の残り）',num:'数だけ',kg:'重さ（kg）'};
+function howOf(it){if(it.how&&HOWS[it.how])return it.how;if(it.kind==='tank'||it.unit==='kg')return'kg';return isSimple(it)&&numOr(it.per)?'case':'bag'}
+function placesOf(it){return it.kind==='tank'?[]:(it.places||[]).map(x=>String(x).trim()).filter(Boolean)}
+function splitPlaces(v){return[...new Set(String(v||'').split(/[、,，\n/／]+/).map(x=>x.trim()).filter(Boolean))]}
+function partsTxt(it,c){return c&&c.parts?c.parts.map(o=>`${o.loc} ${o.val==null?'—':fmtQ(it,o)}`).join('／'):''}
 function fmtQ(it,c){if(!c)return'—';const u=esc(it.unit||'');if(c.whole!=null&&c.loose)return`${nf(c.whole)}${u}＋バラ${nf(c.loose)}${esc(c.pu||it.pu||'')}`;if(c.whole!=null&&c.part)return`${nf(c.whole)}${u}＋${partName(c.part)}`;return`${nf(c.val,'袋')} ${u}`}
 const catOf=it=>it.cat||'feed';
 const isSimple=it=>it.kind==='simple';
@@ -182,7 +188,7 @@ async function makePhoto(file,it,o={}){
  const cv=document.createElement('canvas');cv.width=w;cv.height=h+bh;const x=cv.getContext('2d');
  x.drawImage(bmp,0,0,w,h);x.fillStyle='#23201b';x.fillRect(0,h,w,bh);
  x.fillStyle='#d9a441';x.font=`800 ${Math.round(bh*.5)}px "M PLUS 1p",sans-serif`;x.textBaseline='middle';
- if(bh)x.fillText(`${dt(at)}  ${it.name}${db.cfg.who?'  '+db.cfg.who:''}${o.picked?'  ※あとから追加':''}`,Math.round(bh*.3),h+bh/2);
+ if(bh)x.fillText(`${dt(at)}  ${it.name}${o.loc?'（'+o.loc+'）':''}${db.cfg.who?'  '+db.cfg.who:''}${o.picked?'  ※あとから追加':''}`,Math.round(bh*.3),h+bh/2);
  const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',.8));
  const pid=uid();await pPut({pid,blob,w,h,at,item:it.id,saved:Date.now()});
  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
@@ -247,12 +253,11 @@ function sState(it){const l=lastOf(it.id);const now=t0(Date.now()).getTime();con
  // 表示の札（いちばん大事なもの1つ）
  if(st.toExp!=null&&st.toExp<0)st.chip=['ng','期限切れ'];
  else if(st.low&&!pend.length)st.chip=['ng','少ない'];
- else if(st.toNext!=null&&st.toNext<0&&!pend.length)st.chip=['ng','過ぎた'];
  else if(pend.length)st.chip=['bl','注文済み'];
  else if(st.toExp!=null&&st.toExp<=30)st.chip=['wa','期限近い'];
- else if(st.toNext!=null&&st.toNext<=14)st.chip=['wa','2週間'];
- else if(st.stock==null)st.chip=['no','未'];
- else st.chip=['ok','OK'];
+ /* ほかは前回数えた日（数える間隔を過ぎていれば黄色） */
+ else if(!l)st.chip=['no','未チェック'];
+ else{const ev=numOr(it.every);st.chip=[ev!=null&&days(l.at,Date.now())>ev?'wa':'ok',md(l.at)+' 数えた']}
  st.need=!pend.length&&(st.low||(st.toNext!=null&&st.toNext<=14));
  return st}
 
@@ -332,7 +337,7 @@ function grpCard(g){const s=grpState(g);if(!s)return'';const u=s.unit;
  h+=`<p class="note">目安です。注文の判断と正本は Excel の牛舎マップ。</p></div>`;return h}
 
 function simpleRow(it){const s=sState(it);
- return `<div class="row"><a href="#i-${it.id}" style="flex:1;display:flex;gap:10px;align-items:center;color:inherit;text-decoration:none">${it.pic?`<img data-pid="${it.pic.pid}" alt="" style="width:46px;height:46px;object-fit:cover;border-radius:8px;flex:none;background:var(--line)">`:''}<span class="t"><b>${esc(it.name)}</b><br>${[it.loc,it.vendor].filter(Boolean).map(esc).join(' ・')}${s.l?` ・${ago(s.l.at)}`:''}${s.toNext!=null?` ・目安 ${md(s.next)}`:''}</span>
+ return `<div class="row"><a href="#i-${it.id}" style="flex:1;display:flex;gap:10px;align-items:center;color:inherit;text-decoration:none">${it.pic?`<img data-pid="${it.pic.pid}" alt="" style="width:46px;height:46px;object-fit:cover;border-radius:8px;flex:none;background:var(--line)">`:''}<span class="t"><b>${esc(it.name)}</b><br>${[placesOf(it).length?placesOf(it).join('・'):it.loc,it.vendor].filter(Boolean).map(esc).join(' ・')}${s.l?` ・${ago(s.l.at)}`:''}${s.toNext!=null?` ・目安 ${md(s.next)}`:''}</span>
  <span class="v">${s.stock!=null?`<b style="font-size:16px">${fmtQ(it,s.l)}</b>`:'—'}${s.exp?`期限 ${md(s.exp)}`:''}</span></a>
  <span class="st ${s.chip[0]}">${s.chip[1]}</span><a class="btn sm kr" href="#chk-${it.id}">数える</a></div>`}
 function simpleList(its){const by={};for(const it of its){const k=it.sub||CATS[catOf(it)];(by[k]=by[k]||[]).push(it)}
@@ -354,11 +359,13 @@ function viewHome(){setHead('在庫チェック',md(Date.now()));const tab=db.cf
  <h2>タンク・袋のチェック</h2><div class="list">${tanks.map(itemRow).join('')||'<p class="empty">ありません</p>'}</div>`:''}
  ${simp.length?`<h2>${tab==='feed'?'定期で頼む餌・補助飼料':tab==='all'?'定期で頼む物（餌・雑貨・薬品）':CATS[tab]}</h2>${simpleList(simp)}`:''}
  ${!db.items.some(isSimple)?`<div class="card" style="margin-top:14px"><h3>雑貨・薬品がまだありません</h3><p class="small">「データ」→「牛舎マップから取り込む」で、牛舎マップ（Excel）の「定期発注品」の品目（手袋・注射針・薬など）がまとめて入ります。1つずつ足すこともできます。</p><a class="btn pri" href="#data">データへ</a></div>`:''}
+ <div class="btns" style="margin-top:14px"><button class="btn pri" id="addHome">＋ 品目を足す</button></div>
  ${off.length?`<details><summary>使っていない品目（${off.length}）</summary><div class="list">${off.map(it=>`<a class="row" href="#i-${it.id}"><span class="t"><b>${esc(it.name)}</b><br>${esc(it.note||'')}</span><span class="st no">休止</span></a>`).join('')}</div></details>`:''}
  ${DC||!showFeed?'':'<p class="note">台帳アプリのデータが見つかりません。頭数からの計算は使えず、入力した1日量か実測で目安を出します。</p>'}`;
  fillImgs(app);
  app.querySelectorAll('[data-tab]').forEach(a=>a.onclick=e=>{e.preventDefault();db.cfg.tab=a.dataset.tab;save();viewHome()});
- app.querySelectorAll('[data-ord]').forEach(b=>b.onclick=()=>orderModal(grpOf(b.dataset.ord)))}
+ app.querySelectorAll('[data-ord]').forEach(b=>b.onclick=()=>orderModal(grpOf(b.dataset.ord)));
+ $('#addHome').onclick=()=>addSimpleModal()}
 
 function orderModal(g){const s=grpState(g);const u=s?.unit||'';
  const m=document.createElement('div');m.className='modal';m.innerHTML=`<div class="card"><h3>注文を記録：${esc(g.name)}</h3>
@@ -386,7 +393,7 @@ function viewItem(id){const it=itemOf(id);if(!it)return viewHome();if(isSimple(i
   <label class="f">入力する1日量（${it.unit}）</label><input id="man" inputmode="decimal" value="${it.manual??''}">
  </div>
  <h2>チェックの記録（${cs.length}）</h2><div class="hist">${cs.map(c=>`<div class="hrec">${(c.photos||[])[0]?`<img data-pid="${c.photos[0].pid}" data-view="${c.id}" alt="">`:'<span class="st ng">写真なし</span>'}
-  <span class="t"><b>${nf(c.val,it.unit)} ${it.unit}</b>　${dt(c.at)}<br><span class="small">${esc(c.who||'')}${(c.photos||[]).length?` ・写真${c.photos.length}枚`:''}${(c.photos||[]).some(p=>p.marks?.length)?` ・数えた ${c.photos.reduce((a,p)=>a+(p.marks?.length||0),0)}`:''}${c.lvl?' ・目印：'+esc(c.lvl):''}${c.dlv?` ・<b>納品の${c.dlv.ph}</b>${c.dlv.qty!=null?' '+nf(c.dlv.qty)+it.unit:''}`:''}${c.memo?' ・'+esc(c.memo):''}</span></span>
+  <span class="t"><b>${nf(c.val,it.unit)} ${it.unit}</b>　${dt(c.at)}<br><span class="small">${c.parts?'<b>'+partsTxt(it,c)+'</b> ・':''}${esc(c.who||'')}${(c.photos||[]).length?` ・写真${c.photos.length}枚`:''}${(c.photos||[]).some(p=>p.marks?.length)?` ・数えた ${c.photos.reduce((a,p)=>a+(p.marks?.length||0),0)}`:''}${c.lvl?' ・目印：'+esc(c.lvl):''}${c.dlv?` ・<b>納品の${c.dlv.ph}</b>${c.dlv.qty!=null?' '+nf(c.dlv.qty)+it.unit:''}`:''}${c.memo?' ・'+esc(c.memo):''}</span></span>
   <button class="btn sm" data-del="${c.id}">消す</button></div>`).join('')||'<p class="empty">まだありません</p>'}</div>
  <details><summary>この品目の設定</summary><div class="card">
   <label class="f">名前</label><input id="s_name" value="${esc(it.name)}">
@@ -398,6 +405,7 @@ function viewItem(id){const it=itemOf(id);if(!it)return viewHome();if(isSimple(i
   <label class="f">発注の目安の上限（${it.unit}。注文量はここまでにしぼる）</label><input id="s_cap" inputmode="decimal" value="${it.cap??''}">
   <label class="f">窓の目印（1行に「目印=kg」。チェックの画面でボタンになる）</label><textarea id="s_lv" rows="5">${esc((it.lv||[]).map(m=>m.label+'='+m.kg).join('\n'))}</textarea>
   <label class="f">何日ごとにチェックするか（過ぎると警告）</label><input id="s_ev" inputmode="numeric" value="${it.every??7}">
+  ${it.kind!=='tank'?`<label class="f">場所ごとに分けて数える（2か所以上のとき。「、」で区切る）</label><input id="s_pl" value="${esc(placesOf(it).join('、'))}" placeholder="例：現場、保管庫">`:''}
   <label class="f">注文のグループ（同じグループは合算）</label><select id="s_grp">${db.grps.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
   <label class="f"><input type="checkbox" id="s_ph" style="width:auto;min-height:0"> 写真を必ず撮る（無いと警告）</label>
   <label class="f"><input type="checkbox" id="s_act" style="width:auto;min-height:0"> 使っている（外すと一覧と警告から外れる）</label>
@@ -419,7 +427,7 @@ function viewItem(id){const it=itemOf(id);if(!it)return viewHome();if(isSimple(i
   $('#rules').querySelectorAll('select[data-f=t]').forEach(e=>e.value=rules[e.dataset.k].t);
   $('#rules').querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{rules.splice(b.dataset.rm,1);drawR()})};
  drawR();$('#addR').onclick=()=>{rules.push({t:'head',barn:'',pens:'',kg:null});drawR()};
- $('#sv').onclick=()=>{Object.assign(it,{name:$('#s_name').value.trim()||it.name,feed:$('#s_feed').value,unit:$('#s_unit').value,kind:$('#s_unit').value==='袋'?'bag':'tank',kgPer:numOr($('#s_kgp').value),cap:numOr($('#s_cap').value),capNom:numOr($('#s_nom').value),capMax:numOr($('#s_max').value),lv:$('#s_lv').value.split('\n').map(l=>{const k=l.lastIndexOf('=');return k>0?{label:l.slice(0,k).trim(),kg:numOr(l.slice(k+1))}:null}).filter(m=>m&&m.label&&m.kg!=null),every:numOr($('#s_ev').value,7),grp:$('#s_grp').value,needPhoto:$('#s_ph').checked,active:$('#s_act').checked,note:$('#s_note').value,rules});save();toast('保存しました');viewItem(id)};
+ $('#sv').onclick=()=>{Object.assign(it,{name:$('#s_name').value.trim()||it.name,feed:$('#s_feed').value,unit:$('#s_unit').value,kind:$('#s_unit').value==='袋'?'bag':'tank',kgPer:numOr($('#s_kgp').value),cap:numOr($('#s_cap').value),capNom:numOr($('#s_nom').value),capMax:numOr($('#s_max').value),lv:$('#s_lv').value.split('\n').map(l=>{const k=l.lastIndexOf('=');return k>0?{label:l.slice(0,k).trim(),kg:numOr(l.slice(k+1))}:null}).filter(m=>m&&m.label&&m.kg!=null),every:numOr($('#s_ev').value,7),...($('#s_pl')?{places:splitPlaces($('#s_pl').value)}:{}),grp:$('#s_grp').value,needPhoto:$('#s_ph').checked,active:$('#s_act').checked,note:$('#s_note').value,rules});save();toast('保存しました');viewItem(id)};
  $('#delI').onclick=()=>{if(confirm(`「${it.name}」を消しますか？（チェックの記録は残ります）`)){db.items=db.items.filter(x=>x!==it);save();location.hash='#home'}};
  app.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{const c=db.checks.find(x=>x.id===b.dataset.del);if(!confirm(`${dt(c.at)} のチェックを消しますか？（写真も消えます）`))return;
   for(const p of c.photos||[])await pDel(p.pid).catch(()=>{});db.checks=db.checks.filter(x=>x!==c);save();viewItem(id)});
@@ -438,12 +446,12 @@ function viewSimple(it){const id=it.id;setHead(it.name,[CATS[catOf(it)],it.sub].
   <dt>発注先</dt><dd>${esc(it.vendor||'—')}</dd><dt>いつもの量</dt><dd>${it.usual!=null?nf(it.usual,'袋')+' '+esc(it.unit):'—'}</dd>
   <dt>間隔の目安</dt><dd>${it.ivl!=null?it.ivl+'日':'—'}</dd><dt>前回の発注日</dt><dd>${it.lastOrd?md(pd(it.lastOrd))+' '+it.lastOrd.slice(0,4):'—'}</dd>
   ${s.next?`<dt>次の目安日</dt><dd class="${s.toNext<0?'red':''}">${md(s.next)}（${s.toNext<0?-s.toNext+'日過ぎた':'あと'+s.toNext+'日'}）</dd>`:''}
-  <dt>これ以下で頼む</dt><dd>${it.min!=null?nf(it.min,'袋')+' '+esc(it.unit):'—（設定で入れる）'}</dd>${it.loc?`<dt>置き場所</dt><dd>${esc(it.loc)}</dd>`:''}</dl>
+  <dt>これ以下で頼む</dt><dd>${it.min!=null?nf(it.min,'袋')+' '+esc(it.unit):'—（設定で入れる）'}</dd>${it.loc||placesOf(it).length?`<dt>置き場所</dt><dd>${esc([it.loc,...placesOf(it)].filter(Boolean).join('、'))}</dd>`:''}<dt>数え方</dt><dd>${HOWS[howOf(it)]}</dd></dl>
   ${it.note?`<p class="note">${esc(it.note)}</p>`:''}
   <div class="btns" style="margin-top:8px"><button class="btn pri" id="ord">頼んだ</button>${s.pend.length?'<button class="btn kr" id="got">届いた</button>':''}</div></div>
  ${ords.length?`<h2>注文の記録</h2><div class="hist">${ords.slice(0,10).map(o=>`<div class="hrec"><span class="t"><b>${nf(o.qty,'袋')} ${esc(it.unit)}</b>　${o.on} に頼んだ<br><span class="small">${o.got?'届いた '+o.got:o.eta?'入荷予定 '+o.eta:'入荷予定 —'}${o.memo?' ・'+esc(o.memo):''}</span></span>${o.got?'<span class="st ok">済</span>':'<span class="st bl">待ち</span>'}<button class="btn sm" data-delo="${o.id}">消す</button></div>`).join('')}</div>`:''}
  <h2>数えた記録（${cs.length}）</h2><div class="hist">${cs.map(c=>`<div class="hrec">${(c.photos||[])[0]?`<img data-pid="${c.photos[0].pid}" data-view="${c.id}" alt="">`:''}
-  <span class="t"><b>${fmtQ(it,c)}</b>　${dt(c.at)}<br><span class="small">${esc(c.who||'')}${c.exp?' ・期限 '+c.exp:''}${c.lot?' ・ロット '+esc(c.lot):''}${c.memo?' ・'+esc(c.memo):''}</span></span>
+  <span class="t"><b>${fmtQ(it,c)}</b>　${dt(c.at)}<br><span class="small">${c.parts?'<b>'+partsTxt(it,c)+'</b> ・':''}${esc(c.who||'')}${c.exp?' ・期限 '+c.exp:''}${c.lot?' ・ロット '+esc(c.lot):''}${c.memo?' ・'+esc(c.memo):''}</span></span>
   <button class="btn sm" data-del="${c.id}">消す</button></div>`).join('')||'<p class="empty">まだありません</p>'}</div>
  <details><summary>この品目の設定</summary><div class="card">
   <label class="f">名前</label><input id="s_name" value="${esc(it.name)}">
@@ -460,19 +468,21 @@ function viewSimple(it){const id=it.id;setHead(it.name,[CATS[catOf(it)],it.sub].
   <label class="small">1${esc(it.unit)}の入り数（空＝バラなし）<input id="s_per" inputmode="numeric" value="${it.per??''}"></label>
   <label class="small">バラの単位<input id="s_pu" value="${esc(it.pu||'本')}"></label></div>
   <p class="note">入り数を入れると、数えるときに「${esc(it.unit)}の数＋バラの数」で入れられます。空なら袋・缶などの「開けてある分（¼・½・¾）」で入れます。</p>
+  <label class="f">数え方</label><select id="s_how">${Object.entries(HOWS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
   <label class="f">置き場所</label><input id="s_loc" value="${esc(it.loc||'')}" placeholder="例：薬品庫の冷蔵庫・東タワー横の小屋">
+  <label class="f">場所ごとに分けて数える（2か所以上のとき。「、」で区切る）</label><input id="s_pl" value="${esc(placesOf(it).join('、'))}" placeholder="例：現場、保管庫">
   <label class="f">牛舎マップ（定期発注品）での名前（取り込み・貼り付けで使う）</label><input id="s_xl" value="${esc(it.xl||'')}">
   <label class="f"><input type="checkbox" id="s_ph" style="width:auto;min-height:0"> 写真を必ず撮る（無いと警告）</label>
   <label class="f"><input type="checkbox" id="s_act" style="width:auto;min-height:0"> 使っている（外すと一覧と警告から外れる）</label>
   <label class="f">メモ</label><input id="s_note" value="${esc(it.note||'')}">
   <div class="btns" style="margin-top:14px"><button class="btn pri" id="sv">設定を保存</button><button class="btn warn" id="delI">この品目を消す</button></div>
  </div></details>`;
- $('#s_cat').value=catOf(it);$('#s_ph').checked=!!it.needPhoto;$('#s_act').checked=!!it.active;
+ $('#s_cat').value=catOf(it);$('#s_how').value=howOf(it);$('#s_ph').checked=!!it.needPhoto;$('#s_act').checked=!!it.active;
  wirePhotos('pic',async fs=>{try{const p=await makePhoto(fs[0],it,{noBand:true});if(it.pic)await pDel(it.pic.pid).catch(()=>{});it.pic={pid:p.pid,w:p.w,h:p.h};save();toast('見本の写真を入れました');viewSimple(it)}catch(e){alert('写真を読めませんでした：'+e.message)}});
  const pic=$('#pic');if(pic)pic.onclick=()=>viewOne({...it.pic,marks:[]});
  const pd2=$('#picDel');if(pd2)pd2.onclick=async()=>{if(!confirm('見本の写真を消しますか？'))return;await pDel(it.pic.pid).catch(()=>{});it.pic=null;save();viewSimple(it)};
  $('#ord').onclick=()=>sOrderModal(it);const g=$('#got');if(g)g.onclick=()=>gotModal(it);
- $('#sv').onclick=()=>{Object.assign(it,{name:$('#s_name').value.trim()||it.name,cat:$('#s_cat').value,sub:$('#s_sub').value.trim(),unit:$('#s_unit').value.trim()||'個',vendor:$('#s_ven').value.trim(),usual:numOr($('#s_us').value),ivl:numOr($('#s_iv').value),lastOrd:$('#s_lo').value,min:numOr($('#s_min').value),every:numOr($('#s_ev').value),lead:numOr($('#s_ld').value),loc:$('#s_loc').value.trim(),xl:$('#s_xl').value.trim(),per:numOr($('#s_per').value),pu:$('#s_pu').value.trim()||'本',needPhoto:$('#s_ph').checked,active:$('#s_act').checked,note:$('#s_note').value});save();toast('保存しました');viewSimple(it)};
+ $('#sv').onclick=()=>{Object.assign(it,{name:$('#s_name').value.trim()||it.name,cat:$('#s_cat').value,sub:$('#s_sub').value.trim(),unit:$('#s_unit').value.trim()||'個',vendor:$('#s_ven').value.trim(),usual:numOr($('#s_us').value),ivl:numOr($('#s_iv').value),lastOrd:$('#s_lo').value,min:numOr($('#s_min').value),every:numOr($('#s_ev').value),lead:numOr($('#s_ld').value),loc:$('#s_loc').value.trim(),how:$('#s_how').value,places:splitPlaces($('#s_pl').value),xl:$('#s_xl').value.trim(),per:numOr($('#s_per').value),pu:$('#s_pu').value.trim()||'本',needPhoto:$('#s_ph').checked,active:$('#s_act').checked,note:$('#s_note').value});save();toast('保存しました');viewSimple(it)};
  $('#delI').onclick=()=>{if(confirm(`「${it.name}」を消しますか？（数えた記録は残ります）`)){db.items=db.items.filter(x=>x!==it);save();location.hash='#home'}};
  app.querySelectorAll('[data-delo]').forEach(b=>b.onclick=()=>{if(!confirm('この注文の記録を消しますか？'))return;it.orders=it.orders.filter(o=>o.id!==b.dataset.delo);save();viewSimple(it)});
  app.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{const c=db.checks.find(x=>x.id===b.dataset.del);if(!confirm(`${dt(c.at)} の記録を消しますか？（写真も消えます）`))return;
@@ -522,24 +532,38 @@ function viewOrder(){setHead('注文メモ','今頼む物を発注先ごとに')
 
 /* ----- チェックの画面 ----- */
 let DRAFT=null;
-function dropDraft(){if(DRAFT&&!DRAFT.saved)for(const p of DRAFT.photos)pDel(p.pid).catch(()=>{});DRAFT=null}
+function dropDraft(){if(DRAFT&&!DRAFT.saved){const ps=new Set(DRAFT.photos);for(const o of DRAFT.parts||[])for(const p of o.photos)ps.add(p);for(const p of ps)pDel(p.pid).catch(()=>{})}DRAFT=null}
+/* 置き場所ごとに数えるとき：いま開いている場所の入力を DRAFT の上に出して使う */
+const PK=['photos','val','loose','part','typed'];
+function stashPart(){if(!DRAFT||!DRAFT.parts)return;const o=DRAFT.parts[DRAFT.pi];for(const k of PK)o[k]=DRAFT[k]}
+function loadPart(i){DRAFT.pi=i;const o=DRAFT.parts[i];for(const k of PK)DRAFT[k]=o[k]}
 function viewCheck(id){const it=itemOf(id);if(!it)return viewHome();
  const SIM=isSimple(it),MED=catOf(it)==='med';
- const PER=SIM?numOr(it.per):null,FR=!PER&&it.unit!=='kg';
- if(!DRAFT||DRAFT.item!==id){dropDraft();const l0=lastOf(id);DRAFT={item:id,photos:[],val:'',memo:'',typed:false,exp:l0?.exp||'',lot:l0?.lot||'',loose:'',part:0}}
- setHead('チェック：'+it.name,it.feed);const l=lastOf(id);const sum=DRAFT.photos.reduce((a,p)=>a+(p.marks?.length||0),0);const counted=DRAFT.photos.some(p=>p.marks?.length);
+ const HOW=howOf(it),PER=HOW==='case'?numOr(it.per):null,FR=HOW==='bag',PL=placesOf(it);
+ if(!DRAFT||DRAFT.item!==id){dropDraft();const l0=lastOf(id);DRAFT={item:id,photos:[],val:'',memo:'',typed:false,exp:l0?.exp||'',lot:l0?.lot||'',loose:'',part:0};
+  if(PL.length>1){DRAFT.parts=PL.map(loc=>({loc,photos:[],val:'',loose:'',part:0,typed:false}));loadPart(0)}}
+ const MP=!!DRAFT.parts,LOC=MP?DRAFT.parts[DRAFT.pi].loc:'';
+ const pv=o=>{const w=numOr(o.val),lo=PER?numOr(o.loose,0):0,pa=FR?(o.part||0):0;if(w==null&&!lo&&!pa)return null;return{val:(w||0)+(lo?lo/PER:pa),...((lo||pa)?{whole:w||0,...(lo?{loose:lo,pu:it.pu||'本'}:{}),...(pa?{part:pa}:{})}:{})}};
+ /* 場所の合計（ケースは箱とバラに直す） */
+ const sumQ=qs=>{const v=qs.reduce((a,x)=>a+(x?x.val:0),0);if(!PER)return{val:v};const t=Math.round(qs.reduce((a,x)=>a+(x?(x.whole??x.val)*PER+(x.loose||0):0),0));return t%PER?{val:v,whole:Math.floor(t/PER),loose:t%PER,pu:it.pu||'本'}:{val:v}};
+ setHead('チェック：'+it.name,it.feed);const l0=lastOf(id);const l=MP&&l0?.parts?(l0.parts.find(o=>o.loc===LOC)?{...l0.parts.find(o=>o.loc===LOC),at:l0.at}:null):l0;const sum=DRAFT.photos.reduce((a,p)=>a+(p.marks?.length||0),0);const counted=DRAFT.photos.some(p=>p.marks?.length);
  if(counted&&!DRAFT.typed)DRAFT.val=String(sum);
- app.innerHTML=`<div class="card"><h3>1. 写真${it.needPhoto?'<span class="red">（必須）</span>':'<span class="small">（なくてもよい）</span>'}</h3>
+ if(MP)stashPart();
+ const tot=MP?DRAFT.parts.map(pv):[];
+ app.innerHTML=`${MP?`<div class="card" style="margin-bottom:12px"><h3>置き場所ごとに数える</h3><p class="small">場所を選んで、写真と数を入れる。全部の場所を入れたら「記録する」。</p>
+  <div class="btns">${DRAFT.parts.map((o,k)=>`<button class="btn sm${k===DRAFT.pi?' pri':''}" data-pl="${k}">${esc(o.loc)}<br>${tot[k]?fmtQ(it,tot[k]):'—'}${o.photos.length?' 📷'+o.photos.length:''}</button>`).join('')}</div>
+  <p style="margin:10px 0 0">合計：<b style="font-size:18px">${tot.some(Boolean)?fmtQ(it,sumQ(tot)):'—'}</b>${tot.some(x=>!x)?' <span class="small">（まだの場所あり）</span>':''}</p></div>`:''}
+ <div class="card"><h3>1. 写真${LOC?'：'+esc(LOC):''}${it.needPhoto?'<span class="red">（必須）</span>':'<span class="small">（なくてもよい）</span>'}</h3>
   <p class="small">${SIM?'棚・箱の数がわかるように。袋が多いときは写真の上でタップして数えられる。':it.unit==='袋'?'袋の山が全部入るように。2か所にあるときは2枚に分けて撮る。':'タンクの目盛り・のぞき窓の残りの高さがわかるように。'}</p>
   <div class="thumbs">${DRAFT.photos.map((p,k)=>`<div class="th"><img data-pid="${p.pid}" data-k="${k}" alt="">${p.marks?.length?`<span class="cnt">${p.marks.length}</span>`:''}<button data-cnt="${k}">${it.unit!=='kg'?'数える':'見る'}</button><button data-rmp="${k}">消す</button></div>`).join('')}</div>
   ${photoBtns('chk',true)}<p class="note">写真を選ぶ＝スマホに保存してある写真。貼り付け＝LINEなどで写真を長押し→コピーしたもの（PCならCtrl+V）。あとから入れた写真には帯に「※あとから追加」と入ります。</p></div>
- <div class="card" style="margin-top:12px"><h3>2. 残りの量</h3>
+ <div class="card" style="margin-top:12px"><h3>2. 残りの量${LOC?'：'+esc(LOC):''}</h3>
   ${counted?`<p class="small">写真で数えた合計：<b>${sum} 袋</b>（直したときは下の数を書きかえる）</p>`:''}
   ${(it.lv||[]).length?`<p class="small" style="margin:4px 0">窓の目印から選ぶ（間なら数を直す）：</p><div class="btns" style="margin-bottom:8px">${it.lv.map((m,k)=>`<button class="btn sm${DRAFT.lvl===m.label?' pri':''}" data-lv="${k}">${esc(m.label)}<br>${nf(m.kg)}kg</button>`).join('')}</div>`:''}
-  <div class="inrow">${SIM?'<button class="btn" id="mi" style="min-width:56px;font-size:24px">−</button>':''}<input class="num" id="val" inputmode="decimal" value="${esc(DRAFT.val)}" placeholder="0">${SIM?'<button class="btn" id="pl" style="min-width:56px;font-size:24px">＋</button>':''}<span>${esc(it.unit)}</span></div>
+  <div class="inrow">${SIM||MP?'<button class="btn" id="mi" style="min-width:56px;font-size:24px">−</button>':''}<input class="num" id="val" inputmode="decimal" value="${esc(DRAFT.val)}" placeholder="0">${SIM||MP?'<button class="btn" id="pl" style="min-width:56px;font-size:24px">＋</button>':''}<span>${esc(it.unit)}</span></div>
   ${PER?`<label class="f">バラ（開けた${esc(it.unit)}の残り。1${esc(it.unit)}＝${PER}${esc(it.pu||'本')}）</label><div class="inrow"><button class="btn" id="lmi" style="min-width:56px;font-size:24px">−</button><input class="num" id="loose" inputmode="numeric" value="${esc(DRAFT.loose)}" placeholder="0"><button class="btn" id="lpl" style="min-width:56px;font-size:24px">＋</button><span>${esc(it.pu||'本')}</span></div>`:''}
   ${FR?`<label class="f">開けてある${esc(it.unit)}の残り（上の数には入れない）</label><div class="btns">${PARTS.map(([v,n])=>`<button class="btn sm${Math.abs((DRAFT.part||0)-v)<.01?' pri':''}" data-part="${v}">${n}</button>`).join('')}</div>`:''}
-  ${l?`<p class="small">前回：${l.whole!=null?fmtQ(it,l):nf(l.val,it.unit)+' '+esc(it.unit)}（${dt(l.at)}）${SIM?' <button class="btn sm" id="same">前回と同じ</button>':''}</p>`:''}
+  ${l?`<p class="small">前回${LOC?'（'+esc(LOC)+'）':''}：${l.whole!=null?fmtQ(it,l):nf(l.val,it.unit)+' '+esc(it.unit)}（${dt(l.at)}）${SIM||MP?' <button class="btn sm" id="same">前回と同じ</button>':''}</p>`:''}
   ${SIM?`${MED?`<label class="f">使用期限（いちばん近いもの）</label><input type="date" id="exp" value="${esc(DRAFT.exp||'')}"><label class="f">ロット番号（あれば）</label><input id="lot" value="${esc(DRAFT.lot||'')}">`:''}`:`<label class="f">このチェックは</label><select id="dph"><option value="">ふだんのチェック</option><option value="前">納品の前</option><option value="後">納品の後</option></select>
   <div id="dqw" ${DRAFT.dph==='後'?'':'hidden'}><label class="f">入った納品量（${it.unit}。納品書の数字）</label><input id="dq" inputmode="decimal" value="${esc(DRAFT.dq||'')}"></div>`}
   ${it.kind==='tank'?'<p class="note">窓では残って見えても、円すいの中でえさが固まって出てこないこと（棚吊り）がある。給餌機の出方も見る。</p>':''}
@@ -552,20 +576,29 @@ function viewCheck(id){const it=itemOf(id);if(!it)return viewHome();
  $('#val').oninput=e=>{DRAFT.val=e.target.value;DRAFT.typed=true};$('#memo').oninput=e=>DRAFT.memo=e.target.value;
  $('#who').onchange=e=>{db.cfg.who=e.target.value.trim();save()};
  if(!SIM){$('#dph').value=DRAFT.dph||'';$('#dph').onchange=e=>{DRAFT.dph=e.target.value;$('#dqw').hidden=DRAFT.dph!=='後'};$('#dq').oninput=e=>DRAFT.dq=e.target.value}
- else{const bump=d=>{const v=Math.max(0,(numOr($('#val').value,0))+d);$('#val').value=v;DRAFT.val=String(v);DRAFT.typed=true};$('#mi').onclick=()=>bump(-1);$('#pl').onclick=()=>bump(1);
+ if(SIM||MP){const bump=d=>{const v=Math.max(0,(numOr($('#val').value,0))+d);$('#val').value=v;DRAFT.val=String(v);DRAFT.typed=true};$('#mi').onclick=()=>bump(-1);$('#pl').onclick=()=>bump(1);
   const sm=$('#same');if(sm)sm.onclick=()=>{DRAFT.val=String(l.whole??l.val);DRAFT.loose=l.loose?String(l.loose):'';DRAFT.part=l.part||0;DRAFT.typed=true;viewCheck(id)};
   if(PER){const lb=d=>{const v=Math.max(0,numOr($('#loose').value,0)+d);$('#loose').value=v;DRAFT.loose=String(v)};$('#lmi').onclick=()=>lb(-1);$('#lpl').onclick=()=>lb(1);$('#loose').oninput=e=>DRAFT.loose=e.target.value}
-  if(MED){$('#exp').onchange=e=>DRAFT.exp=e.target.value;$('#lot').oninput=e=>DRAFT.lot=e.target.value}}
+  if(SIM&&MED){$('#exp').onchange=e=>DRAFT.exp=e.target.value;$('#lot').oninput=e=>DRAFT.lot=e.target.value}}
+ app.querySelectorAll('[data-pl]').forEach(b=>b.onclick=()=>{DRAFT.val=$('#val').value;const lo=$('#loose');if(lo)DRAFT.loose=lo.value;stashPart();loadPart(+b.dataset.pl);viewCheck(id)});
  app.querySelectorAll('[data-lv]').forEach(b=>b.onclick=()=>{const m=it.lv[b.dataset.lv];DRAFT.lvl=m.label;DRAFT.val=String(m.kg);DRAFT.typed=true;viewCheck(id)});
  $('#val').addEventListener('input',()=>{const m=(it.lv||[]).find(x=>x.label===DRAFT.lvl);if(m&&numOr(DRAFT.val)!==m.kg)DRAFT.lvl=''});
  wirePhotos('chk',async(fs,m)=>{toast('写真を保存しています…');let last=null;
-   for(const f of fs){try{last=await makePhoto(f,it,{picked:m!=='cam'});DRAFT.photos.push(last)}catch(e){alert('写真を読めませんでした：'+e.message)}}
+   for(const f of fs){try{last=await makePhoto(f,it,{picked:m!=='cam',loc:LOC});DRAFT.photos.push(last)}catch(e){alert('写真を読めませんでした：'+e.message)}}
    viewCheck(id);if(last&&fs.length===1&&it.unit!=='kg')openCount(last,()=>viewCheck(id))});
  app.querySelectorAll('[data-cnt]').forEach(b=>b.onclick=()=>{const p=DRAFT.photos[b.dataset.cnt];if(it.unit!=='kg')openCount(p,()=>viewCheck(id));else viewOne(p)});
  app.querySelectorAll('.th img').forEach(im=>im.onclick=()=>viewOne(DRAFT.photos[im.dataset.k]));
  app.querySelectorAll('[data-rmp]').forEach(b=>b.onclick=async()=>{const p=DRAFT.photos.splice(b.dataset.rmp,1)[0];await pDel(p.pid).catch(()=>{});viewCheck(id)});
  app.querySelectorAll('[data-part]').forEach(b=>b.onclick=()=>{DRAFT.val=$('#val').value;DRAFT.part=+b.dataset.part;viewCheck(id)});
- $('#save').onclick=()=>{const w=numOr($('#val').value);let v=w;if(w==null&&!(PER&&numOr(DRAFT.loose,0))&&!(FR&&DRAFT.part))return alert('残りの量を入れてください');
+ $('#save').onclick=()=>{if(MP){DRAFT.val=$('#val').value;const lo=$('#loose');if(lo)DRAFT.loose=lo.value;stashPart();
+   const R=DRAFT.parts.map(o=>({o,q:pv(o)}));if(!R.some(r=>r.q))return alert('どこかの場所の数を入れてください');
+   const miss=R.filter(r=>!r.q).map(r=>r.o.loc);if(miss.length&&!confirm(`${miss.join('・')} が入っていません。0として記録しますか？`))return;
+   const ph=DRAFT.parts.flatMap(o=>o.photos);if(it.needPhoto&&!ph.length&&!confirm('写真がありません。写真なしで記録しますか？'))return;
+   if(DRAFT.dph==='後'&&numOr(DRAFT.dq)==null&&!confirm('納品量が空です。このまま記録しますか？'))return;
+   const parts=R.map(r=>({loc:r.o.loc,...(r.q||{val:0}),n:r.o.photos.length}));
+   db.checks.push({id:uid(),item:id,at:Date.now(),...sumQ(R.map(r=>r.q)),parts,photos:ph.map(p=>({pid:p.pid,w:p.w,h:p.h,at:p.at,marks:p.marks||[]})),who:db.cfg.who,memo:DRAFT.memo,lvl:'',dlv:DRAFT.dph?{ph:DRAFT.dph,qty:numOr(DRAFT.dq)}:null,...(SIM&&MED?{exp:DRAFT.exp||'',lot:DRAFT.lot||''}:{})});
+   DRAFT.saved=true;DRAFT=null;save();toast('記録しました');location.hash='#home';return}
+  const w=numOr($('#val').value);let v=w;if(w==null&&!(PER&&numOr(DRAFT.loose,0))&&!(FR&&DRAFT.part))return alert('残りの量を入れてください');
   const lo=PER?Math.max(0,numOr(DRAFT.loose,0)):0,pa=FR?(DRAFT.part||0):0;if(PER&&lo>=PER&&!confirm(`バラが${lo}${it.pu||'本'}で、1${it.unit}（${PER}）以上です。このまま記録しますか？`))return;
   const brk=(lo||pa)?{whole:w||0,...(lo?{loose:lo,pu:it.pu||'本'}:{}),...(pa?{part:pa}:{})}:{};if(lo||pa)v=(w||0)+(lo?lo/PER:pa);
   if(it.needPhoto&&!DRAFT.photos.length&&!confirm('写真がありません。写真なしで記録しますか？（「写真なし」の警告が出ます）'))return;
@@ -673,7 +706,7 @@ function viewData(){setHead('データ','牛舎マップとつなぐ・設定・
   <div class="inrow"><span>この日数より古い写真を消す</span><input id="oldd" inputmode="numeric" value="180" style="max-width:90px"><button class="btn sm warn" id="delold">消す</button></div>
   <p class="note">消すのは写真だけで、数・日時の記録は残ります。先に「写真をZIPで」で職場PCへ保存してから。</p></div>
  <h2>はじめから</h2><div class="btns"><button class="btn warn" id="wipe">全部消す（写真も）</button><button class="btn" id="def">品目を初期値に戻す（記録は残す）</button></div>
- <p class="note">版：zaiko v7 ・データはこのスマホのChromeの中だけ（GitHubには上がりません）。</p>`;
+ <p class="note">版：zaiko v8（単体） ・データはこのスマホのChromeの中だけ（GitHubには上がりません）。</p>`;
  $('#who').onchange=e=>{db.cfg.who=e.target.value.trim();save()};
  app.querySelectorAll('[data-pk]').forEach(e=>e.onchange=()=>{db.cfg.planKg[e.dataset.pk]=numOr(e.value);save()});
  app.querySelectorAll('[data-g]').forEach(e=>e.onchange=()=>{const g=grpOf(e.dataset.g);const f=e.dataset.f;g[f]=(f==='next'||f==='name')?e.value:numOr(e.value);save();toast('保存しました')});
@@ -715,11 +748,11 @@ async function shareFile(data,name,type,title){const f=new File([data],name,{typ
 function addSimpleModal(){const m=document.createElement('div');m.className='modal';m.innerHTML=`<div class="card"><h3>品目を足す（数えて管理する物）</h3>
  <label class="f">名前</label><input id="an" placeholder="例：ゴム手袋 L">
  <label class="f">分類</label><select id="ac">${Object.entries(CATS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
- <label class="f">区分（一覧の見出し。空でもよい）</label><input id="asb" placeholder="例：衛生・治療">
- <label class="f">単位</label><input id="au" value="箱">
+ <label class="f">区分（一覧の見出し。空でもよい）</label><input id="asb" list="asbL" placeholder="例：衛生・治療"><datalist id="asbL">${[...new Set(db.items.map(i=>i.sub).filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('')}</datalist>
+ <label class="f">単位</label><input id="au" list="auL" value="箱"><datalist id="auL">${[...new Set(['箱','本','袋','個','枚','缶','kg',...db.items.map(i=>i.unit).filter(Boolean)])].map(v=>`<option value="${esc(v)}">`).join('')}</datalist>
  <div class="btns" style="margin-top:14px"><button class="btn pri" id="ok">足す</button><button class="btn" id="cx">やめる</button></div></div>`;
  document.body.append(m);m.querySelector('#cx').onclick=()=>m.remove();m.querySelector('#ac').value=db.cfg.tab&&CATS[db.cfg.tab]?db.cfg.tab:'goods';
- m.querySelector('#ok').onclick=()=>{const n=m.querySelector('#an').value.trim();if(!n)return alert('名前を入れてください');const id=uid();
+ m.querySelector('#ok').onclick=()=>{const n=m.querySelector('#an').value.trim();if(!n)return alert('名前を入れてください');if(db.items.some(i=>i.name===n)&&!confirm(`「${n}」はもうあります。もう1つ足しますか？`))return;const id=uid();
   db.items.push(newSimple({id,name:n,cat:m.querySelector('#ac').value,sub:m.querySelector('#asb').value.trim(),unit:m.querySelector('#au').value.trim()||'個'}));save();m.remove();location.hash='#i-'+id}}
 function newSimple(o){return Object.assign({...guessPer(o.name,o.unit),id:uid(),name:'',cat:'goods',sub:'',kind:'simple',unit:'個',vendor:'',usual:null,ivl:null,lastOrd:'',min:null,every:null,lead:null,loc:'',xl:'',grp:null,active:true,needPhoto:false,note:'',orders:[],rules:[]},o)}
 
@@ -729,7 +762,7 @@ function stockRows(){const R=[['品目','分類','区分','在庫','単位','数
  const sl=d=>d?String(d).replace(/-/g,'/'):'';
  for(const it of db.items.filter(i=>i.active)){const l=lastOf(it.id);const o=(it.orders||[]).slice().sort((a,b)=>a.on.localeCompare(b.on)).pop();
   const t=l?new Date(l.at):null;
-  R.push([it.xl||it.name,CATS[catOf(it)],it.sub||(isSimple(it)?'':it.kind==='tank'?'タンク':'袋'),l?l.val:'',it.unit,t?sl(ymd(t))+' '+hm(t):'',sl(l?.exp),l?.lot||'',sl(o?.on),o?o.qty:'',sl(o?.eta),sl(o?.got),it.loc||'',it.name,[l&&(l.loose||l.part)?fmtQ(it,l).replace(/&amp;/g,'&'):'',l?.memo||''].filter(Boolean).join(' ')])}
+  R.push([it.xl||it.name,CATS[catOf(it)],it.sub||(isSimple(it)?'':it.kind==='tank'?'タンク':'袋'),l?l.val:'',it.unit,t?sl(ymd(t))+' '+hm(t):'',sl(l?.exp),l?.lot||'',sl(o?.on),o?o.qty:'',sl(o?.eta),sl(o?.got),[it.loc,...placesOf(it)].filter(Boolean).join('、'),it.name,[l&&!l.parts&&(l.loose||l.part)?fmtQ(it,l).replace(/&amp;/g,'&'):'',l?.parts?partsTxt(it,l).replace(/&amp;/g,'&'):'',l?.memo||''].filter(Boolean).join(' ')])}
  return R}
 /* xlsx を読む（ZIPをほどいてXMLを読むだけ。式は計算しない＝Excelで最後に保存したときの値） */
 async function unzip(buf){const u=new Uint8Array(buf),v=new DataView(buf);let e=-1;for(let i=u.length-22;i>=Math.max(0,u.length-70000);i--)if(v.getUint32(i,true)===0x06054b50){e=i;break}
@@ -792,5 +825,7 @@ function makeZip(files){const enc=new TextEncoder();const parts=[],cen=[];let of
  return new Blob([...parts,...cen,e.buffer],{type:'application/zip'})}
 
 route();
+/* 牛舎マップなど、同じスマホのほかの画面で在庫が書きかわったら読み直す（古い中身で上書きしないため） */
+addEventListener('storage',e=>{if(e.key!==KEY)return;load();const h=(location.hash||'#home').slice(1);if(h==='home'||h==='order')route()});
 if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js');
 </script></body></html>
